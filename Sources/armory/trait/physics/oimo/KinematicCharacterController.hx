@@ -113,19 +113,23 @@ class KinematicCharacterController extends iron.Trait {
 	var tempPos: Vec3 = new Vec3();
 	var tempQuat: oimo.common.Quat = new oimo.common.Quat();
 
-	public function new(mass = 1.0, shapeType: ControllerShape = ControllerShape.Capsule, jumpSpeed = 8.0, friction = 0.5, restitution = 0.0, collisionMargin = 0.0, animated = false, group = 1, mask = 1, interpolate = false) {
+	public function new(shapeType: ControllerShape = ControllerShape.Capsule, mass = 1.0, friction = 0.5, restitution = 0.0, group = 1, mask = 1,
+			params: CharacterControllerParams = null, flags: CharacterControllerFlags = null) {
 		super();
 
-		this.mass = mass;
+		if (params == null) params = { jumpSpeed: 8.0, collisionMargin: 0.0 };
+		if (flags == null) flags = { animated: false, interpolate: false };
+
 		this.shapeType = shapeType;
-		this.jumpSpeed = jumpSpeed;
+		this.mass = mass;
 		this.friction = friction;
 		this.restitution = restitution;
-		this.collisionMargin = collisionMargin;
-		this.animated = animated;
 		this.group = group;
 		this.mask = mask;
-		this.interpolate = interpolate;
+		this.jumpSpeed = params.jumpSpeed;
+		this.collisionMargin = params.collisionMargin;
+		this.animated = flags.animated;
+		this.interpolate = flags.interpolate;
 
 		id = PhysicsWorld.nextId++;
 
@@ -775,4 +779,14 @@ enum abstract ControllerActivationState(Int) from Int to Int {
 	var Active = 1;
 	var NoDeactivation = 4;
 	var NoSimulation = 5;
+}
+
+typedef CharacterControllerParams = {
+	var jumpSpeed: Float;
+	var collisionMargin: Float;
+}
+
+typedef CharacterControllerFlags = {
+	var animated: Bool;
+	var interpolate: Bool;
 }
