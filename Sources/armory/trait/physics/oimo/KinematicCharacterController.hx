@@ -27,6 +27,8 @@ class KinematicCharacterController extends iron.Trait {
 	public var ready: Bool = false;
 	public var onReady: Void->Void = null;
 	public var onContact: Array<RigidBody->Void> = null;
+	public var onEnter: Array<RigidBody->Void> = null;
+	public var onExit: Array<RigidBody->Void> = null;
 
 	public var id: Int = 0;
 	public var physics: PhysicsWorld = null;
@@ -95,6 +97,7 @@ class KinematicCharacterController extends iron.Trait {
 
 	// Bodies touched this step: the surfaces the moves stopped at, plus the world's contacts
 	var touching: Array<RigidBody> = [];
+	var lastContacts: Array<RigidBody> = [];
 
 	// Scratch
 	var sweep: CharacterSweep = new CharacterSweep();
@@ -656,8 +659,10 @@ class KinematicCharacterController extends iron.Trait {
 	}
 
 	function reportContacts() {
-		if (onContact == null) return;
-		for (rb in touching) for (f in onContact) f(rb);
+		if (onExit != null) for (rb in lastContacts) if (touching.indexOf(rb) == -1) for (f in onExit) f(rb);
+		if (onEnter != null) for (rb in touching) if (lastContacts.indexOf(rb) == -1) for (f in onEnter) f(rb);
+		if (onEnter != null || onExit != null) lastContacts = touching.copy();
+		if (onContact != null) for (rb in touching) for (f in onContact) f(rb);
 	}
 
 	public function notifyOnContact(f: RigidBody->Void) {
@@ -667,6 +672,24 @@ class KinematicCharacterController extends iron.Trait {
 
 	public function removeContact(f: RigidBody->Void) {
 		if (onContact != null) onContact.remove(f);
+	}
+
+	public function notifyOnEnter(f: RigidBody->Void) {
+		if (onEnter == null) onEnter = [];
+		onEnter.push(f);
+	}
+
+	public function removeEnter(f: RigidBody->Void) {
+		if (onEnter != null) onEnter.remove(f);
+	}
+
+	public function notifyOnExit(f: RigidBody->Void) {
+		if (onExit == null) onExit = [];
+		onExit.push(f);
+	}
+
+	public function removeExit(f: RigidBody->Void) {
+		if (onExit != null) onExit.remove(f);
 	}
 
 	public function getContacts(): Array<RigidBody> {
@@ -727,6 +750,7 @@ class KinematicCharacterController extends iron.Trait {
 		shape = null;
 		ready = false;
 		touching.resize(0);
+		lastContacts.resize(0);
 	}
 
 	public function setGroup(group: Int) {

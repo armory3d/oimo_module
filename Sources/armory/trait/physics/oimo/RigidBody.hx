@@ -62,6 +62,9 @@ class RigidBody extends Trait {
 
 	public var onReady: Void->Void = null;
 	public var onContact: Array<RigidBody->Void> = null;
+	public var onEnter: Array<RigidBody->Void> = null;
+	public var onExit: Array<RigidBody->Void> = null;
+	var lastContacts: Array<RigidBody> = [];
 	public var onCharacterContact: Array<KinematicCharacterController->Void> = null;
 	public var heightData: haxe.io.Bytes = null;
 
@@ -443,9 +446,13 @@ class RigidBody extends Trait {
 			currentRot.copyFrom(body.getOrientation());
 		}
 
-		if (onContact != null) {
+		if (onContact != null || onEnter != null || onExit != null) {
 			var rbs: Array<RigidBody> = physics.getContacts(this);
-			if (rbs != null) for (rb in rbs) for (f in onContact) f(rb);
+			if (rbs == null) rbs = [];
+			if (onExit != null) for (rb in lastContacts) if (rbs.indexOf(rb) == -1) for (f in onExit) f(rb);
+			if (onEnter != null) for (rb in rbs) if (lastContacts.indexOf(rb) == -1) for (f in onEnter) f(rb);
+			lastContacts = rbs;
+			if (onContact != null) for (rb in rbs) for (f in onContact) f(rb);
 		}
 
 		if (onCharacterContact != null) {
@@ -463,6 +470,7 @@ class RigidBody extends Trait {
 
 	public function removeFromWorld() {
 		if (physics != null) physics.removeRigidBody(this);
+		lastContacts = [];
 	}
 
 	public function isActive() {
@@ -621,6 +629,24 @@ class RigidBody extends Trait {
 
 	public function removeContact(f: RigidBody->Void) {
 		onContact.remove(f);
+	}
+
+	public function notifyOnEnter(f: RigidBody->Void) {
+		if (onEnter == null) onEnter = [];
+		onEnter.push(f);
+	}
+
+	public function removeEnter(f: RigidBody->Void) {
+		if (onEnter != null) onEnter.remove(f);
+	}
+
+	public function notifyOnExit(f: RigidBody->Void) {
+		if (onExit == null) onExit = [];
+		onExit.push(f);
+	}
+
+	public function removeExit(f: RigidBody->Void) {
+		if (onExit != null) onExit.remove(f);
 	}
 
 	public function notifyOnCharacterContact(f: KinematicCharacterController->Void) {
