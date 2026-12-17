@@ -642,6 +642,15 @@ class KinematicCharacterController extends iron.Trait {
 		if (Std.isOfType(ud, RigidBody)) touch(cast ud);
 	}
 
+	function touchWorldContacts() {
+		if (body == null) return;
+		var link = body.getContactLinkList();
+		while (link != null) {
+			if (PhysicsWorld.isTouching(link.getContact())) touchBody(link.getOther());
+			link = link.getNext();
+		}
+	}
+
 	function touch(rb: RigidBody) {
 		if (touching.indexOf(rb) == -1) touching.push(rb);
 	}

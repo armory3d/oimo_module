@@ -11,6 +11,7 @@ import oimo.collision.geometry.ConvexGeometry;
 import oimo.collision.geometry.RayCastHit;
 import oimo.common.Transform;
 import oimo.common.Vec3;
+import oimo.dynamics.Contact;
 import oimo.dynamics.callback.RayCastClosest;
 import oimo.dynamics.rigidbody.Shape;
 import oimo.m.M;
@@ -82,7 +83,6 @@ class PhysicsWorld extends Trait {
 	public var convexHitNormalWorld = new Vec4();
 	public var rayCastResult: CastClosestWithMask;
 	public var convexCastResult: CastClosestWithMask;
-	var contacts: Array<ContactPair>;
 
 	var debugDrawHelper: DebugDrawHelper = null;
 
@@ -125,8 +125,6 @@ class PhysicsWorld extends Trait {
 		convexCastResult = new CastClosestWithMask();
 		overlapCollector = new ConvexOverlapCollector();
 		characterQueries = new CharacterQueries(world);
-		contacts = [];
-
 		_fixedUpdate = [fixedUpdate];
 		@:privateAccess iron.App.traitFixedUpdates.insert(0, fixedUpdate);
 
@@ -145,8 +143,6 @@ class PhysicsWorld extends Trait {
 
 		copyValues(active.charMap, characterList);
 		for (c in characterList) @:privateAccess active.removeKinematicCharacterController(c);
-
-		contacts.resize(0);
 	}
 
 	static inline function copyValues<T>(source: Map<Int, T>, into: Array<T>) {
@@ -238,11 +234,16 @@ class PhysicsWorld extends Trait {
 	}
 
 	public function getContacts(body: RigidBody): Array<RigidBody> {
-		if (contacts.length == 0) return null;
-		var res: Array<RigidBody> = [];
-		for (c in contacts) {
-			var other = c.a == body.id ? rbMap.get(c.b) : (c.b == body.id ? rbMap.get(c.a) : null);
-			if (other != null) res.push(other);
+		if (body.body == null) return null;
+		var res: Array<RigidBody> = null;
+		var link = body.body.getContactLinkList();
+		while (link != null) {
+			var other = rigidBodyOf(link.getOther());
+			if (other != null && isTouching(link.getContact())) {
+				if (res == null) res = [];
+				if (res.indexOf(other) == -1) res.push(other);
+			}
+			link = link.getNext();
 		}
 		return res;
 	}
@@ -254,13 +255,43 @@ class PhysicsWorld extends Trait {
 	}
 
 	public function getContactPairs(body: RigidBody): Array<ContactPair> {
-		if (contacts.length == 0) return null;
-		var res: Array<ContactPair> = [];
-		for (c in contacts) {
-			if (c.a == body.id) res.push(c);
-			else if (c.b == body.id) res.push(c);
+		if (body.body == null) return null;
+		var res: Array<ContactPair> = null;
+		var link = body.body.getContactLinkList();
+		while (link != null) {
+			var c = link.getContact();
+			var a = rigidBodyOf(c.getShape1().getRigidBody());
+			var b = rigidBodyOf(c.getShape2().getRigidBody());
+			var manifold = c.getManifold();
+			if (a != null && b != null && isTouching(c) && manifold.getNumPoints() > 0) {
+				var points = manifold.getPoints();
+				var deepest = points[0];
+				for (i in 1...manifold.getNumPoints()) if (points[i].getDepth() > deepest.getDepth()) deepest = points[i];
+				var cp = new ContactPair(a.id, b.id);
+				var posA = deepest.getPosition1();
+				var posB = deepest.getPosition2();
+				var nor = manifold.getNormal();
+				cp.posA = new Vec4(posA.x, posA.y, posA.z);
+				cp.posB = new Vec4(posB.x, posB.y, posB.z);
+				cp.nor = new Vec4(nor.x, nor.y, nor.z);
+				cp.impulse = deepest.getNormalImpulse();
+				if (res == null) res = [];
+				res.push(cp);
+			}
+			link = link.getNext();
 		}
 		return res;
+	}
+
+	// Skipped pairs keep a stale touching state, unless both bodies are inactive
+	public static function isTouching(c: Contact): Bool {
+		if (!c.isTouching()) return false;
+		if (!c._shouldBeSkipped) return true;
+		return !isActive(c.getShape1().getRigidBody()) && !isActive(c.getShape2().getRigidBody());
+	}
+
+	static inline function isActive(b: oimo.dynamics.rigidbody.RigidBody): Bool {
+		return !b.isSleeping() && b.getType() != oimo.dynamics.rigidbody.RigidBodyType.STATIC;
 	}
 
 	// TODO
@@ -285,7 +316,9 @@ class PhysicsWorld extends Trait {
 		for (c in characterList) if (charMap.exists(c.id)) c.fixedUpdate(Time.fixedStep * ts);
 
 		world.step(Time.fixedStep * ts);
-		updateContacts();
+
+		copyValues(charMap, characterList);
+		for (c in characterList) if (charMap.exists(c.id)) @:privateAccess c.touchWorldContacts();
 
 		copyValues(rbMap, bodyList);
 		for (rb in bodyList) if (rbMap.exists(rb.id)) @:privateAccess rb.physicsUpdate();
@@ -296,46 +329,6 @@ class PhysicsWorld extends Trait {
 		#if arm_debug
 		physTime = kha.Scheduler.realTime() - startTime;
 		#end
-	}
-
-	function updateContacts() {
-		contacts.resize(0);
-
-		var contact_list = world.getContactManager().getContactList();
-		while(contact_list != null) {
-			var ud1 = contact_list._b1 != null ? contact_list._b1.userData : null;
-			var ud2 = contact_list._b2 != null ? contact_list._b2.userData : null;
-
-			// Characters keep their own contacts, which their moves also add to.
-			if (!contact_list._shouldBeSkipped && contact_list.isTouching()) {
-				if (Std.isOfType(ud1, KinematicCharacterController) && Std.isOfType(ud2, RigidBody)) {
-					@:privateAccess (ud1: KinematicCharacterController).touch(ud2);
-				}
-				else if (Std.isOfType(ud2, KinematicCharacterController) && Std.isOfType(ud1, RigidBody)) {
-					@:privateAccess (ud2: KinematicCharacterController).touch(ud1);
-				}
-			}
-
-			if (Std.isOfType(ud1, RigidBody) && Std.isOfType(ud2, RigidBody)) {
-				var b1: RigidBody = cast ud1;
-				var b2: RigidBody = cast ud2;
-				var cp: ContactPair = new ContactPair(b1.id, b2.id);
-				for (pt in contact_list.getManifold().getPoints()) {
-					if (pt.getDepth() > 0) {
-						var posA: Vec3 = pt.getPosition1();
-						var posB: Vec3 = pt.getPosition2();
-						var nor: Vec3  = contact_list.getManifold().getNormal();
-						cp.posA = new Vec4(posA.x, posA.y, posA.z);
-						cp.posB = new Vec4(posB.x, posB.y, posB.z);
-						cp.nor  = new Vec4(nor.x,  nor.y,  nor.z );
-						cp.impulse = pt.getNormalImpulse();
-						contacts.push(cp);
-						break;
-					}
-				}
-			}
-			contact_list = contact_list.getNext();
-		}
 	}
 
 	public function pickClosest(inputX: Float, inputY: Float, group: Int = 0x00000001, mask: Int = 0xFFFFFFFF): RigidBody {
