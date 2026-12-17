@@ -65,7 +65,10 @@ class RigidBody extends Trait {
 	public var onEnter: Array<RigidBody->Void> = null;
 	public var onExit: Array<RigidBody->Void> = null;
 	var lastContacts: Array<RigidBody> = [];
+	var lastCharacterContacts: Array<KinematicCharacterController> = [];
 	public var onCharacterContact: Array<KinematicCharacterController->Void> = null;
+	public var onCharacterEnter: Array<KinematicCharacterController->Void> = null;
+	public var onCharacterExit: Array<KinematicCharacterController->Void> = null;
 	public var heightData: haxe.io.Bytes = null;
 
 	// Compound shape children (baked from exporter)
@@ -455,8 +458,12 @@ class RigidBody extends Trait {
 			if (onContact != null) for (rb in rbs) for (f in onContact) f(rb);
 		}
 
-		if (onCharacterContact != null) {
-			for (c in physics.getCharacterContacts(this)) for (f in onCharacterContact) f(c);
+		if (onCharacterContact != null || onCharacterEnter != null || onCharacterExit != null) {
+			var chars = physics.getCharacterContacts(this);
+			if (onCharacterExit != null) for (c in lastCharacterContacts) if (chars.indexOf(c) == -1) for (f in onCharacterExit) f(c);
+			if (onCharacterEnter != null) for (c in chars) if (lastCharacterContacts.indexOf(c) == -1) for (f in onCharacterEnter) f(c);
+			lastCharacterContacts = chars;
+			if (onCharacterContact != null) for (c in chars) for (f in onCharacterContact) f(c);
 		}
 	}
 
@@ -471,6 +478,7 @@ class RigidBody extends Trait {
 	public function removeFromWorld() {
 		if (physics != null) physics.removeRigidBody(this);
 		lastContacts = [];
+		lastCharacterContacts = [];
 	}
 
 	public function isActive() {
@@ -656,6 +664,24 @@ class RigidBody extends Trait {
 
 	public function removeCharacterContact(f: KinematicCharacterController->Void) {
 		if (onCharacterContact != null) onCharacterContact.remove(f);
+	}
+
+	public function notifyOnCharacterEnter(f: KinematicCharacterController->Void) {
+		if (onCharacterEnter == null) onCharacterEnter = [];
+		onCharacterEnter.push(f);
+	}
+
+	public function removeCharacterEnter(f: KinematicCharacterController->Void) {
+		if (onCharacterEnter != null) onCharacterEnter.remove(f);
+	}
+
+	public function notifyOnCharacterExit(f: KinematicCharacterController->Void) {
+		if (onCharacterExit == null) onCharacterExit = [];
+		onCharacterExit.push(f);
+	}
+
+	public function removeCharacterExit(f: KinematicCharacterController->Void) {
+		if (onCharacterExit != null) onCharacterExit.remove(f);
 	}
 
 	public function setScale(v: Vec4) {
